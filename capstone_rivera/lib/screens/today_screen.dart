@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../data/seed_data.dart';
 import '../models/class_session.dart';
+import '../services/schedule_store.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/next_class_banner.dart';
 import '../widgets/session_card.dart';
@@ -11,14 +11,14 @@ class TodayScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = sessionsFor(now.weekday);
+    final today = scheduleStore.sessionsFor(now.weekday);
     final theme = Theme.of(context);
     final remaining =
         today.where((s) => statusOf(s, now) != ClassStatus.done).toList();
     final next = remaining.isEmpty ? null : remaining.first;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
       children: [
         Text(dayNames[now.weekday - 1], style: theme.textTheme.headlineMedium),
         Text(

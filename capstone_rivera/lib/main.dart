@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'data/seed_data.dart';
 import 'screens/home_shell.dart';
 import 'services/notification_service.dart';
+import 'services/schedule_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NotificationService.init();
-  await NotificationService.scheduleAll(seedSchedule);
+  scheduleStore.load(); // fetch from Firebase (runs in the background)
   runApp(const TimetableApp());
 }
 

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../data/seed_data.dart';
-import '../services/notification_service.dart';
+import '../services/schedule_store.dart';
+import 'add_edit_class_screen.dart';
 import 'today_screen.dart';
 import 'weekly_screen.dart';
 
@@ -14,7 +14,6 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
-  bool _remindersOn = true;
   late DateTime _now;
   Timer? _ticker;
 
@@ -33,46 +32,119 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  void _openAdd() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AddEditClassScreen()),
+    );
+  }
+
   Future<void> _toggleReminders() async {
-    final turnOn = !_remindersOn;
-    setState(() => _remindersOn = turnOn);
-    if (turnOn) {
-      await NotificationService.scheduleAll(seedSchedule);
-    } else {
-      await NotificationService.cancelAll();
-    }
+    await scheduleStore.toggleReminders();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(
-          turnOn ? 'Reminders on (10 min before class)' : 'Reminders off'),
+      content: Text(scheduleStore.remindersOn
+          ? 'Reminders on (10 min before class)'
+          : 'Reminders off'),
     ));
+  }
+
+  Future<void> _seed() async {
+    try {
+      await scheduleStore.seedSample();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not load sample: $e')));
+    }
+  }
+
+  Widget _body() {
+    final s = scheduleStore;
+    if (s.loading && s.sessions.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (s.error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off, size: 56),
+              const SizedBox(height: 12),
+              Text(s.error!, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: s.load, child: const Text('Retry')),
+            ],
+          ),
+        ),
+      );
+    }
+    if (s.sessions.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.event_note, size: 56),
+              const SizedBox(height: 12),
+              const Text('No classes yet.', textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(
+                  onPressed: _seed, child: const Text('Load sample schedule')),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                  onPressed: _openAdd, child: const Text('Add a class')),
+            ],
+          ),
+        ),
+      );
+    }
+    return _tab == 0 ? TodayScreen(now: _now) : WeeklyScreen(now: _now);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_tab == 0 ? 'Today' : 'Weekly Timetable'),
-        actions: [
-          IconButton(
-            tooltip: 'Toggle reminders',
-            icon: Icon(_remindersOn
-                ? Icons.notifications_active
-                : Icons.notifications_off_outlined),
-            onPressed: _toggleReminders,
+    return ListenableBuilder(
+      listenable: scheduleStore,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(_tab == 0 ? 'Today' : 'Weekly Timetable'),
+            actions: [
+              IconButton(
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh),
+                onPressed: scheduleStore.load,
+              ),
+              IconButton(
+                tooltip: 'Toggle reminders',
+                icon: Icon(scheduleStore.remindersOn
+                    ? Icons.notifications_active
+                    : Icons.notifications_off_outlined),
+                onPressed: _toggleReminders,
+              ),
+            ],
           ),
-        ],
-      ),
-      body: _tab == 0 ? TodayScreen(now: _now) : WeeklyScreen(now: _now),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
-          NavigationDestination(
-              icon: Icon(Icons.calendar_view_week), label: 'Week'),
-        ],
-      ),
+          body: _body(),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _openAdd,
+            icon: const Icon(Icons.add),
+            label: const Text('Add class'),
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (i) => setState(() => _tab = i),
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
+              NavigationDestination(
+                  icon: Icon(Icons.calendar_view_week), label: 'Week'),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 class ClassSession {
-  final int id;
+  final String id; // Firebase key ('' until saved)
   final String code;
   final String subject;
   final String room;
@@ -11,7 +11,7 @@ class ClassSession {
   final TimeOfDay end;
 
   const ClassSession({
-    required this.id,
+    this.id = '',
     required this.code,
     required this.subject,
     required this.room,
@@ -21,9 +21,34 @@ class ClassSession {
     required this.end,
   });
 
+  factory ClassSession.fromJson(String id, Map<String, dynamic> json) {
+    return ClassSession(
+      id: id,
+      code: json['code'] as String? ?? '',
+      subject: json['subject'] as String? ?? '',
+      room: json['room'] as String? ?? '',
+      teacher: json['teacher'] as String? ?? '',
+      weekday: (json['weekday'] as num?)?.toInt() ?? DateTime.monday,
+      start: _fromMinutes((json['startMinutes'] as num?)?.toInt() ?? 480),
+      end: _fromMinutes((json['endMinutes'] as num?)?.toInt() ?? 540),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'subject': subject,
+        'room': room,
+        'teacher': teacher,
+        'weekday': weekday,
+        'startMinutes': startMinutes,
+        'endMinutes': endMinutes,
+      };
+
   int get startMinutes => start.hour * 60 + start.minute;
   int get endMinutes => end.hour * 60 + end.minute;
 }
+
+TimeOfDay _fromMinutes(int m) => TimeOfDay(hour: (m ~/ 60) % 24, minute: m % 60);
 
 enum ClassStatus { done, ongoing, upcoming }
 

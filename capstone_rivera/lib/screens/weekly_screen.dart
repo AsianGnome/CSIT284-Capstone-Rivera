@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../data/seed_data.dart';
 import '../models/class_session.dart';
+import '../services/schedule_store.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/session_card.dart';
 
@@ -41,13 +41,13 @@ class _DayList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = sessionsFor(weekday);
+    final list = scheduleStore.sessionsFor(weekday);
     if (list.isEmpty) {
       return const EmptyState(message: 'No classes');
     }
     final isToday = weekday == now.weekday;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
       children: [
         for (final s in list)
           SessionCard(session: s, now: now, showStatus: isToday),
