@@ -43,6 +43,7 @@ class _HomeShellState extends State<HomeShell> {
     await scheduleStore.toggleReminders();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
       content: Text(scheduleStore.remindersOn
           ? 'Reminders on (10 min before class)'
           : 'Reminders off'),
@@ -54,8 +55,10 @@ class _HomeShellState extends State<HomeShell> {
       await scheduleStore.seedSample();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Could not load sample: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Could not load sample: $e'),
+      ));
     }
   }
 
@@ -112,7 +115,14 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) {
         return Scaffold(
           appBar: AppBar(
-            title: Text(_tab == 0 ? 'Today' : 'Weekly Timetable'),
+            title: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: Text(
+                _tab == 0 ? 'Today' : 'Weekly Timetable',
+                key: ValueKey(_tab),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
             actions: [
               IconButton(
                 tooltip: 'Refresh',
@@ -121,14 +131,28 @@ class _HomeShellState extends State<HomeShell> {
               ),
               IconButton(
                 tooltip: 'Toggle reminders',
-                icon: Icon(scheduleStore.remindersOn
-                    ? Icons.notifications_active
-                    : Icons.notifications_off_outlined),
+                icon: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  transitionBuilder: (child, anim) =>
+                      ScaleTransition(scale: anim, child: child),
+                  child: Icon(
+                    scheduleStore.remindersOn
+                        ? Icons.notifications_active
+                        : Icons.notifications_off_outlined,
+                    key: ValueKey(scheduleStore.remindersOn),
+                  ),
+                ),
                 onPressed: _toggleReminders,
               ),
             ],
           ),
-          body: _body(),
+          body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            child: KeyedSubtree(
+              key: ValueKey(_tab),
+              child: _body(),
+            ),
+          ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: _openAdd,
             icon: const Icon(Icons.add),

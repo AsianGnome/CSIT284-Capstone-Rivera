@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/class_session.dart';
 import '../services/schedule_store.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fade_slide_in.dart';
 import '../widgets/session_card.dart';
 
 class WeeklyScreen extends StatelessWidget {
@@ -18,7 +19,11 @@ class WeeklyScreen extends StatelessWidget {
         children: [
           TabBar(
             tabs: [
-              for (var i = 0; i < 6; i++) Tab(text: dayNames[i].substring(0, 3)),
+              for (var i = 0; i < 6; i++)
+                Tab(
+                  text: dayNames[i].substring(0, 3) +
+                      (i + 1 == now.weekday ? ' •' : ''),
+                ),
             ],
           ),
           Expanded(
@@ -43,15 +48,26 @@ class _DayList extends StatelessWidget {
   Widget build(BuildContext context) {
     final list = scheduleStore.sessionsFor(weekday);
     if (list.isEmpty) {
-      return const EmptyState(message: 'No classes');
+      return const FadeSlideIn(child: EmptyState(message: 'No classes'));
     }
     final isToday = weekday == now.weekday;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-      children: [
-        for (final s in list)
-          SessionCard(session: s, now: now, showStatus: isToday),
-      ],
+    return RefreshIndicator(
+      onRefresh: scheduleStore.load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        children: [
+          for (var i = 0; i < list.length; i++)
+            FadeSlideIn(
+              index: i,
+              child: SessionCard(
+                session: list[i],
+                now: now,
+                showStatus: isToday,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

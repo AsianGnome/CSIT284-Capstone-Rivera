@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'screens/home_shell.dart';
 import 'services/notification_service.dart';
 import 'services/schedule_store.dart';
+import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +19,9 @@ class TimetableApp extends StatelessWidget {
     return MaterialApp(
       title: 'Class Timetable',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: const HomeShell(),
     );
   }

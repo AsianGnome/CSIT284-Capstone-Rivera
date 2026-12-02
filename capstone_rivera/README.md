@@ -2,33 +2,63 @@
 
 **Course:** CSIT284 Capstone
 **Project:** X7 – Class Schedule / Timetable Viewer
-**Name:** Rivera Zaldy Kid D.
+**Name:** Zaldy Kid D. Rivera
 **Workstation Number:** WS37
 
 ## Project Description
-A Flutter mobile app that lets a student view one section's class schedule.
-It has a **Today** home screen showing today's classes (with a "next class"
-banner), a **Weekly** timetable with a tab for each day, and a **class detail**
-screen. A reminder notification 10 minutes before each class is planned
-(see Status).
+A Flutter app that lets a student view and manage one section's class
+schedule. It has a **Today** home screen with a "next class" banner, a
+**Weekly** timetable with a tab for each day, a **class detail** screen, and
+an **add/edit** form. Data is stored in Firebase Realtime Database.
 
 ## Features
-- Today's classes home screen with next-class banner and Now / Done status
+- Today's classes with a next-class banner and Now / Done status
 - Weekly timetable (Mon–Sat tabs)
-- Tap a class to open its detail screen
-- 12 dummy classes loaded from seed data (no login, no editing UI)
+- **Create** a class (add form with validation)
+- **Read** classes from Firebase (Today and Week screens, refresh button)
+- **Update** a class (edit form)
+- **Delete** a class (with confirmation)
+- "Load sample schedule" button that uploads 12 dummy classes to Firebase
 - Reminder toggle in the app bar
+- Polished UI: color-coded courses, subject icons, gradient next-class banner
+  with progress bar, staggered list animations, and light/dark theme
 
-## Scope (cut on purpose)
-One section only • no editing UI • no authentication • hardcoded seed data
+## Tech
+- Flutter, Material 3
+- Firebase Realtime Database, accessed through its REST API with the `http`
+  package (the school PCs cannot enable Windows Developer Mode, which the
+  Firebase SDK plugins require)
+
+## Scope
+One section only • no authentication • single role
 
 ## Project Structure
 ```
 lib/
 ├── main.dart
 ├── models/    class_session.dart
-├── screens/   home_shell, today_screen, weekly_screen, class_detail_screen
+├── screens/   home_shell, today_screen, weekly_screen,
+│              class_detail_screen, add_edit_class_screen
 ├── widgets/   session_card, next_class_banner, empty_state
-├── data/      seed_data.dart
-└── services/  notification_service.dart
+├── data/      seed_data.dart (12 sample classes)
+└── services/  firebase_config, schedule_repository,
+               schedule_store, notification_service
 ```
+
+## Status
+- [x] Screens, navigation and dummy data
+- [x] Firebase Realtime Database integration with full CRUD
+- [ ] Push notifications 10 minutes before class (planned, needs Developer Mode)
+- [ ] Final polish and demo video
+
+## How to Run
+1. Create a Firebase Realtime Database and put its URL in
+   `lib/services/firebase_config.dart`
+2. Run:
+```
+flutter pub get
+flutter run -d chrome
+```
+
+## Demo Video
+(link here)

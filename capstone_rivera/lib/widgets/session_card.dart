@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/class_session.dart';
 import '../screens/class_detail_screen.dart';
+import '../theme/app_theme.dart';
+import 'pulsing_dot.dart';
 
 class SessionCard extends StatelessWidget {
   final ClassSession session;
@@ -16,45 +18,110 @@ class SessionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final color = colorForCourse(session.code);
     final status = showStatus ? statusOf(session, now) : ClassStatus.upcoming;
+    final isNow = status == ClassStatus.ongoing;
+
+    final Widget trailing = switch (status) {
+      ClassStatus.ongoing => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PulsingDot(color: color),
+            const SizedBox(width: 6),
+            Text('Now',
+                style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ClassStatus.done =>
+        Icon(Icons.check_circle_rounded, color: scheme.outline),
+      ClassStatus.upcoming =>
+        Icon(Icons.chevron_right_rounded, color: scheme.outline),
+    };
 
     return Opacity(
-      opacity: status == ClassStatus.done ? 0.5 : 1,
+      opacity: status == ClassStatus.done ? 0.55 : 1,
       child: Card(
         margin: const EdgeInsets.only(bottom: 12),
-        child: ListTile(
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          // Navigation: tap a class to open its detail screen.
+        elevation: isNow ? 4 : 1,
+        shadowColor: color.withOpacity(0.4),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: isNow ? BorderSide(color: color, width: 1.5) : BorderSide.none,
+        ),
+        child: InkWell(
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => ClassDetailScreen(session: session),
             ),
           ),
-          leading: SizedBox(
-            width: 72,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(formatTime(session.start),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                Text(formatTime(session.end),
-                    style: TextStyle(color: scheme.onSurfaceVariant)),
+                Container(width: 6, color: color),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 14),
+                    child: Row(
+                      children: [
+                        Hero(
+                          tag: 'avatar-${session.id}',
+                          child: CircleAvatar(
+                            radius: 22,
+                            backgroundColor: color.withOpacity(0.15),
+                            child: Icon(iconForSubject(session.subject),
+                                color: color),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                session.subject,
+                                style: theme.textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${session.code} • ${session.room} • ${session.teacher}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Icon(Icons.schedule_rounded,
+                                      size: 14, color: color),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${formatTime(session.start)} – ${formatTime(session.end)}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: color,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        trailing,
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          title: Text('${session.code} • ${session.subject}'),
-          subtitle: Text('${session.room} • ${session.teacher}'),
-          trailing: switch (status) {
-            ClassStatus.ongoing => Chip(
-                label: const Text('Now'),
-                backgroundColor: scheme.tertiaryContainer),
-            ClassStatus.done => const Icon(Icons.check_circle_outline),
-            ClassStatus.upcoming => const Icon(Icons.chevron_right),
-          },
         ),
       ),
     );
