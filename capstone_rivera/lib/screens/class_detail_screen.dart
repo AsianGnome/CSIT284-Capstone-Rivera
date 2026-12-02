@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/class_session.dart';
 import '../services/schedule_store.dart';
-import '../theme/app_theme.dart';
 import '../widgets/fade_slide_in.dart';
 import 'add_edit_class_screen.dart';
 
@@ -56,7 +55,7 @@ class ClassDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = colorForCourse(session.code);
+    final color = session.color;
     final reminderMin = session.startMinutes - 10;
     final reminder =
         TimeOfDay(hour: (reminderMin ~/ 60) % 24, minute: reminderMin % 60);
@@ -104,8 +103,7 @@ class ClassDetailScreen extends StatelessWidget {
                   child: CircleAvatar(
                     radius: 30,
                     backgroundColor: Colors.white.withOpacity(0.2),
-                    child: Icon(iconForSubject(session.subject),
-                        color: Colors.white, size: 30),
+                    child: Icon(session.icon, color: Colors.white, size: 30),
                   ),
                 ),
                 const SizedBox(width: 16),

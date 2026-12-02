@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/class_session.dart';
 import '../services/schedule_store.dart';
+import '../theme/app_theme.dart';
+import '../widgets/fade_slide_in.dart';
 
 class AddEditClassScreen extends StatefulWidget {
   final ClassSession? existing; // null = add, not null = edit
@@ -19,10 +21,21 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
   late int _weekday;
   late TimeOfDay _start;
   late TimeOfDay _end;
+  String? _iconKey; // null = Auto
+  int? _colorValue; // null = Auto
   bool _saving = false;
   String? _timeError;
 
   bool get _editing => widget.existing != null;
+
+  Color get _color => _colorValue != null
+      ? Color(_colorValue!)
+      : colorForCourse(_code.text.trim());
+
+  IconData get _icon => iconByKey(_iconKey) ?? iconForSubject(_subject.text);
+
+  int _min(TimeOfDay t) => t.hour * 60 + t.minute;
+  TimeOfDay _tod(int m) => TimeOfDay(hour: (m ~/ 60) % 24, minute: m % 60);
 
   @override
   void initState() {
@@ -35,7 +48,14 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     _weekday = e?.weekday ?? DateTime.monday;
     _start = e?.start ?? const TimeOfDay(hour: 8, minute: 0);
     _end = e?.end ?? const TimeOfDay(hour: 9, minute: 0);
+    _iconKey = e?.iconKey;
+    _colorValue = e?.colorValue;
+    for (final c in [_code, _subject, _room, _teacher]) {
+      c.addListener(_refresh);
+    }
   }
+
+  void _refresh() => setState(() {});
 
   @override
   void dispose() {
@@ -50,11 +70,30 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     final picked = await showTimePicker(
       context: context,
       initialTime: isStart ? _start : _end,
+      helpText: isStart ? 'WHEN DOES IT START?' : 'WHEN DOES IT END?',
+      builder: (ctx, child) {
+        final base = Theme.of(ctx);
+        return Theme(
+          data: base.copyWith(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: _color,
+              brightness: base.brightness,
+            ),
+          ),
+          child: child!,
+        );
+      },
     );
     if (picked == null) return;
     setState(() {
       if (isStart) {
+        // Keep the same duration when the start time moves.
+        final duration = _min(_end) - _min(_start);
         _start = picked;
+        if (duration > 0) {
+          final newEnd = _min(picked) + duration;
+          _end = _tod(newEnd > 1439 ? 1439 : newEnd);
+        }
       } else {
         _end = picked;
       }
@@ -62,11 +101,26 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     });
   }
 
+  void _setDuration(int minutes) {
+    final newEnd = _min(_start) + minutes;
+    setState(() {
+      _end = _tod(newEnd > 1439 ? 1439 : newEnd);
+      _timeError = null;
+    });
+  }
+
+  String _durLabel(int m) {
+    final h = m ~/ 60;
+    final mm = m % 60;
+    final parts = <String>[];
+    if (h > 0) parts.add('$h hr${h == 1 ? '' : 's'}');
+    if (mm > 0) parts.add('$mm min');
+    return parts.join(' ');
+  }
+
   Future<void> _save() async {
     var valid = _formKey.currentState!.validate();
-    final startM = _start.hour * 60 + _start.minute;
-    final endM = _end.hour * 60 + _end.minute;
-    if (endM <= startM) {
+    if (_min(_end) <= _min(_start)) {
       setState(() => _timeError = 'End time must be after start time');
       valid = false;
     }
@@ -82,6 +136,8 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
       weekday: _weekday,
       start: _start,
       end: _end,
+      iconKey: _iconKey,
+      colorValue: _colorValue,
     );
 
     try {
@@ -95,100 +151,639 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Save failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Save failed: $e'),
+      ));
     }
   }
 
   String? _required(String? v) =>
       (v == null || v.trim().isEmpty) ? 'Required' : null;
 
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 10),
+        child: Text(
+          text,
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+      );
+
+  Widget _field(
+    TextEditingController c,
+    String label,
+    IconData icon, {
+    TextCapitalization caps = TextCapitalization.words,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: c,
+        textCapitalization: caps,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          filled: true,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        validator: _required,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(_editing ? 'Edit class' : 'Add class')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextFormField(
-              controller: _code,
-              decoration: const InputDecoration(
-                  labelText: 'Course code (e.g. CSIT284)',
-                  border: OutlineInputBorder()),
-              validator: _required,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _subject,
-              decoration: const InputDecoration(
-                  labelText: 'Subject', border: OutlineInputBorder()),
-              validator: _required,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _room,
-              decoration: const InputDecoration(
-                  labelText: 'Room', border: OutlineInputBorder()),
-              validator: _required,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _teacher,
-              decoration: const InputDecoration(
-                  labelText: 'Teacher', border: OutlineInputBorder()),
-              validator: _required,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              value: _weekday,
-              decoration: const InputDecoration(
-                  labelText: 'Day', border: OutlineInputBorder()),
-              items: [
-                for (var d = 1; d <= 6; d++)
-                  DropdownMenuItem(value: d, child: Text(dayNames[d - 1])),
+    final base = Theme.of(context);
+    final color = _color;
+    final themed = base.copyWith(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: color,
+        brightness: base.brightness,
+      ),
+    );
+    final duration = _min(_end) - _min(_start);
+
+    return AnimatedTheme(
+      data: themed,
+      duration: const Duration(milliseconds: 350),
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            _editing ? 'Edit class' : 'Add class',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // ---- Live preview ----
+                FadeSlideIn(
+                  index: 0,
+                  child: _PreviewCard(
+                    color: color,
+                    icon: _icon,
+                    subject: _subject.text.trim(),
+                    code: _code.text.trim(),
+                    room: _room.text.trim(),
+                    teacher: _teacher.text.trim(),
+                    when:
+                        '${dayNames[_weekday - 1]} • ${formatTime(_start)} – ${formatTime(_end)}',
+                  ),
+                ),
+
+                // ---- Details ----
+                FadeSlideIn(
+                  index: 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Class details'),
+                      _field(_code, 'Course code (e.g. CSIT284)',
+                          Icons.tag_rounded,
+                          caps: TextCapitalization.characters),
+                      _field(_subject, 'Subject', Icons.menu_book_rounded),
+                      _field(_room, 'Room', Icons.meeting_room_rounded),
+                      _field(_teacher, 'Teacher', Icons.person_rounded),
+                    ],
+                  ),
+                ),
+
+                // ---- Day ----
+                FadeSlideIn(
+                  index: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Day'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (var d = 1; d <= 6; d++)
+                            ChoiceChip(
+                              label: Text(dayNames[d - 1].substring(0, 3)),
+                              selected: _weekday == d,
+                              selectedColor: color.withOpacity(0.2),
+                              checkmarkColor: color,
+                              side: BorderSide(
+                                color: _weekday == d
+                                    ? color
+                                    : base.colorScheme.outlineVariant,
+                              ),
+                              onSelected: (_) => setState(() => _weekday = d),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // ---- Time ----
+                FadeSlideIn(
+                  index: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Time'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _TimeCard(
+                              label: 'Starts',
+                              icon: Icons.play_arrow_rounded,
+                              time: _start,
+                              color: color,
+                              onTap: () => _pickTime(true),
+                            ),
+                          ),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 8),
+                            child: Icon(Icons.arrow_forward_rounded,
+                                color: color),
+                          ),
+                          Expanded(
+                            child: _TimeCard(
+                              label: 'Ends',
+                              icon: Icons.flag_rounded,
+                              time: _end,
+                              color: color,
+                              onTap: () => _pickTime(false),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: Text(
+                          duration > 0
+                              ? 'Duration: ${_durLabel(duration)}'
+                              : 'End time must be after the start time',
+                          key: ValueKey(duration),
+                          style: TextStyle(
+                            color: duration > 0
+                                ? base.colorScheme.onSurfaceVariant
+                                : base.colorScheme.error,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final m in const [60, 90, 120, 180])
+                            ChoiceChip(
+                              avatar: Icon(Icons.timer_outlined,
+                                  size: 16,
+                                  color: duration == m ? color : null),
+                              label: Text(_durLabel(m)),
+                              selected: duration == m,
+                              selectedColor: color.withOpacity(0.2),
+                              showCheckmark: false,
+                              side: BorderSide(
+                                color: duration == m
+                                    ? color
+                                    : base.colorScheme.outlineVariant,
+                              ),
+                              onSelected: (_) => _setDuration(m),
+                            ),
+                        ],
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        child: _timeError == null
+                            ? const SizedBox(width: double.infinity)
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  _timeError!,
+                                  style: TextStyle(
+                                      color: base.colorScheme.error),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // ---- Icon ----
+                FadeSlideIn(
+                  index: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Icon'),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          _Choice(
+                            selected: _iconKey == null,
+                            color: color,
+                            icon: Icons.auto_awesome,
+                            onTap: () => setState(() => _iconKey = null),
+                          ),
+                          for (final entry in classIcons.entries)
+                            _Choice(
+                              selected: _iconKey == entry.key,
+                              color: color,
+                              icon: entry.value,
+                              onTap: () =>
+                                  setState(() => _iconKey = entry.key),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _iconKey == null
+                            ? 'Auto: picked from the subject name'
+                            : 'Custom icon',
+                        style: TextStyle(
+                            color: base.colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // ---- Color ----
+                FadeSlideIn(
+                  index: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Color'),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          _ColorDot(
+                            color: colorForCourse(_code.text.trim()),
+                            selected: _colorValue == null,
+                            isAuto: true,
+                            onTap: () => setState(() => _colorValue = null),
+                          ),
+                          for (final c in classColors)
+                            _ColorDot(
+                              color: c,
+                              selected: _colorValue == colorToInt(c),
+                              onTap: () => setState(
+                                  () => _colorValue = colorToInt(c)),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _colorValue == null
+                            ? 'Auto: based on the course code'
+                            : 'Custom color',
+                        style: TextStyle(
+                            color: base.colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+                FadeSlideIn(
+                  index: 6,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(54),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      onPressed: _saving ? null : _save,
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child:
+                                  CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.save_rounded),
+                      label: Text(_editing ? 'Save changes' : 'Add class'),
+                    ),
+                  ),
+                ),
               ],
-              onChanged: (v) => setState(() => _weekday = v ?? _weekday),
             ),
-            const SizedBox(height: 12),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.schedule),
-                    title: const Text('Start time'),
-                    trailing: Text(formatTime(_start)),
-                    onTap: () => _pickTime(true),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+class _PreviewCard extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String subject;
+  final String code;
+  final String room;
+  final String teacher;
+  final String when;
+
+  const _PreviewCard({
+    required this.color,
+    required this.icon,
+    required this.subject,
+    required this.code,
+    required this.room,
+    required this.teacher,
+    required this.when,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final details = [code, room, teacher].where((s) => s.isNotEmpty).join(' • ');
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color, Color.lerp(color, Colors.black, 0.3)!],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: color.withOpacity(0.35),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            transitionBuilder: (child, anim) => ScaleTransition(
+              scale: anim,
+              child: child,
+            ),
+            child: CircleAvatar(
+              key: ValueKey(icon.codePoint),
+              radius: 28,
+              backgroundColor: Colors.white.withOpacity(0.2),
+              child: Icon(icon, color: Colors.white, size: 28),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  subject.isEmpty ? 'Your class name' : subject,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  details.isEmpty ? 'Course code • Room • Teacher' : details,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.schedule_rounded,
+                        size: 14, color: Colors.white),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        when,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimeCard extends StatefulWidget {
+  final String label;
+  final IconData icon;
+  final TimeOfDay time;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _TimeCard({
+    required this.label,
+    required this.icon,
+    required this.time,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  State<_TimeCard> createState() => _TimeCardState();
+}
+
+class _TimeCardState extends State<_TimeCard> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final timeText = formatTime(widget.time);
+
+    return AnimatedScale(
+      scale: _down ? 0.95 : 1,
+      duration: const Duration(milliseconds: 120),
+      child: Material(
+        color: widget.color.withOpacity(0.1),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: widget.color.withOpacity(0.35)),
+        ),
+        child: InkWell(
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(widget.icon, size: 18, color: widget.color),
+                    const SizedBox(width: 4),
+                    Text(
+                      widget.label,
+                      style: TextStyle(
+                        color: widget.color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.4),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
+                    ),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.schedule),
-                    title: const Text('End time'),
-                    trailing: Text(formatTime(_end)),
-                    onTap: () => _pickTime(false),
+                  child: Text(
+                    timeText,
+                    key: ValueKey(timeText),
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: widget.color,
+                    ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Tap to change',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ],
             ),
-            if (_timeError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8, left: 4),
-                child: Text(_timeError!,
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.error)),
-              ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.save),
-              label: Text(_editing ? 'Save changes' : 'Add class'),
-            ),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Choice extends StatelessWidget {
+  final bool selected;
+  final Color color;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _Choice({
+    required this.selected,
+    required this.color,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          color: selected ? color : color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? color : Colors.transparent,
+            width: 2,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: color.withOpacity(0.4),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : [],
+        ),
+        child: AnimatedScale(
+          scale: selected ? 1.15 : 1,
+          duration: const Duration(milliseconds: 200),
+          child: Icon(icon, color: selected ? Colors.white : color),
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorDot extends StatelessWidget {
+  final Color color;
+  final bool selected;
+  final bool isAuto;
+  final VoidCallback onTap;
+
+  const _ColorDot({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+    this.isAuto = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected
+                ? Theme.of(context).colorScheme.onSurface
+                : Colors.transparent,
+            width: 3,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: color.withOpacity(0.5),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : [],
+        ),
+        child: AnimatedScale(
+          scale: selected || isAuto ? 1 : 0,
+          duration: const Duration(milliseconds: 200),
+          child: Icon(
+            isAuto && !selected ? Icons.auto_awesome : Icons.check_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
         ),
       ),
     );

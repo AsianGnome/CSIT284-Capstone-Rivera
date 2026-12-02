@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 class ClassSession {
   final String id; // Firebase key ('' until saved)
@@ -9,6 +10,8 @@ class ClassSession {
   final int weekday; // DateTime.monday (1) .. DateTime.sunday (7)
   final TimeOfDay start;
   final TimeOfDay end;
+  final String? iconKey; // null = Auto (guessed from the subject)
+  final int? colorValue; // null = Auto (based on the course code)
 
   const ClassSession({
     this.id = '',
@@ -19,7 +22,16 @@ class ClassSession {
     required this.weekday,
     required this.start,
     required this.end,
+    this.iconKey,
+    this.colorValue,
   });
+
+  /// The color to display for this class.
+  Color get color =>
+      colorValue != null ? Color(colorValue!) : colorForCourse(code);
+
+  /// The icon to display for this class.
+  IconData get icon => iconByKey(iconKey) ?? iconForSubject(subject);
 
   factory ClassSession.fromJson(String id, Map<String, dynamic> json) {
     return ClassSession(
@@ -31,6 +43,8 @@ class ClassSession {
       weekday: (json['weekday'] as num?)?.toInt() ?? DateTime.monday,
       start: _fromMinutes((json['startMinutes'] as num?)?.toInt() ?? 480),
       end: _fromMinutes((json['endMinutes'] as num?)?.toInt() ?? 540),
+      iconKey: json['iconKey'] as String?,
+      colorValue: (json['color'] as num?)?.toInt(),
     );
   }
 
@@ -42,6 +56,8 @@ class ClassSession {
         'weekday': weekday,
         'startMinutes': startMinutes,
         'endMinutes': endMinutes,
+        'iconKey': iconKey,
+        'color': colorValue,
       };
 
   int get startMinutes => start.hour * 60 + start.minute;

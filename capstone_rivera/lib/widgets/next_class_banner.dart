@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../models/class_session.dart';
-import '../theme/app_theme.dart';
 import 'pulsing_dot.dart';
 
 class NextClassBanner extends StatelessWidget {
@@ -11,7 +10,7 @@ class NextClassBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = colorForCourse(session.code);
+    final color = session.color;
     final nowMin = now.hour * 60 + now.minute;
     final ongoing = statusOf(session, now) == ClassStatus.ongoing;
     final minsLeft = session.startMinutes - nowMin;
@@ -101,7 +100,7 @@ class NextClassBanner extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Icon(
-            iconForSubject(session.subject),
+            session.icon,
             size: 56,
             color: Colors.white.withOpacity(0.35),
           ),
