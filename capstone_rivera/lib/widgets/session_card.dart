@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import '../models/alert_info.dart';
 import '../models/class_session.dart';
 import '../screens/class_detail_screen.dart';
-import '../theme/app_theme.dart';
 import 'pulsing_dot.dart';
 
 class SessionCard extends StatelessWidget {
@@ -20,9 +20,13 @@ class SessionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final color = colorForCourse(session.code);
+    final color = session.color;
     final status = showStatus ? statusOf(session, now) : ClassStatus.upcoming;
     final isNow = status == ClassStatus.ongoing;
+
+    final alertKind = session.hasAlert ? session.alertKind : null;
+    final alertDays =
+        alertKind == null ? -1 : daysUntil(session.alertDate!, now);
 
     final Widget trailing = switch (status) {
       ClassStatus.ongoing => Row(
@@ -74,8 +78,7 @@ class SessionCard extends StatelessWidget {
                           child: CircleAvatar(
                             radius: 22,
                             backgroundColor: color.withOpacity(0.15),
-                            child: Icon(iconForSubject(session.subject),
-                                color: color),
+                            child: Icon(session.icon, color: color),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -108,8 +111,40 @@ class SessionCard extends StatelessWidget {
                                       color: color,
                                     ),
                                   ),
+                                  if (session.notes.isNotEmpty) ...[
+                                    const SizedBox(width: 10),
+                                    Icon(Icons.sticky_note_2_outlined,
+                                        size: 14, color: scheme.outline),
+                                  ],
                                 ],
                               ),
+                              if (alertKind != null && alertDays >= 0) ...[
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: alertKind.color.withOpacity(0.15),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(alertKind.icon,
+                                          size: 14, color: alertKind.color),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${alertKind.label} • ${countdownLabel(alertDays)}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: alertKind.color,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

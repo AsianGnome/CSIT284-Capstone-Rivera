@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/alert_info.dart';
 import '../models/class_session.dart';
 import '../services/schedule_store.dart';
 import '../widgets/fade_slide_in.dart';
@@ -59,6 +60,10 @@ class ClassDetailScreen extends StatelessWidget {
     final reminderMin = session.startMinutes - 10;
     final reminder =
         TimeOfDay(hour: (reminderMin ~/ 60) % 24, minute: reminderMin % 60);
+
+    final kind = session.hasAlert ? session.alertKind : null;
+    final days =
+        kind == null ? 0 : daysUntil(session.alertDate!, DateTime.now());
 
     return Scaffold(
       appBar: AppBar(
@@ -128,8 +133,17 @@ class ClassDetailScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          if (kind != null)
+            FadeSlideIn(
+              index: 1,
+              child: _AlertTile(
+                kind: kind,
+                date: session.alertDate!,
+                days: days,
+              ),
+            ),
           FadeSlideIn(
-            index: 1,
+            index: 2,
             child: _InfoTile(
               icon: Icons.calendar_today_rounded,
               label: 'Day',
@@ -138,7 +152,7 @@ class ClassDetailScreen extends StatelessWidget {
             ),
           ),
           FadeSlideIn(
-            index: 2,
+            index: 3,
             child: _InfoTile(
               icon: Icons.schedule_rounded,
               label: 'Time',
@@ -148,7 +162,7 @@ class ClassDetailScreen extends StatelessWidget {
             ),
           ),
           FadeSlideIn(
-            index: 3,
+            index: 4,
             child: _InfoTile(
               icon: Icons.meeting_room_rounded,
               label: 'Room',
@@ -157,7 +171,7 @@ class ClassDetailScreen extends StatelessWidget {
             ),
           ),
           FadeSlideIn(
-            index: 4,
+            index: 5,
             child: _InfoTile(
               icon: Icons.person_rounded,
               label: 'Teacher',
@@ -166,7 +180,7 @@ class ClassDetailScreen extends StatelessWidget {
             ),
           ),
           FadeSlideIn(
-            index: 5,
+            index: 6,
             child: _InfoTile(
               icon: Icons.notifications_active_rounded,
               label: 'Reminder',
@@ -174,7 +188,120 @@ class ClassDetailScreen extends StatelessWidget {
               color: color,
             ),
           ),
+          FadeSlideIn(
+            index: 7,
+            child: _NotesCard(notes: session.notes, color: color),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _AlertTile extends StatelessWidget {
+  final AlertKind kind;
+  final DateTime date;
+  final int days;
+  const _AlertTile({
+    required this.kind,
+    required this.date,
+    required this.days,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final past = days < 0;
+    final title =
+        past ? '${kind.label} (past)' : '${kind.label} • ${countdownLabel(days)}';
+
+    return Opacity(
+      opacity: past ? 0.6 : 1,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [kind.color, Color.lerp(kind.color, Colors.black, 0.25)!],
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            Icon(kind.icon, color: Colors.white, size: 28),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  Text(
+                    formatDate(date),
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NotesCard extends StatelessWidget {
+  final String notes;
+  final Color color;
+  const _NotesCard({required this.notes, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasNotes = notes.trim().isNotEmpty;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.sticky_note_2_rounded, color: color),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  'Notes',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            hasNotes
+                ? SelectableText(notes, style: theme.textTheme.bodyLarge)
+                : Text(
+                    'No notes yet. Tap the pencil to add some.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+          ],
+        ),
       ),
     );
   }

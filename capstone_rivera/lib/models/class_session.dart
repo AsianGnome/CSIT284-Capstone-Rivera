@@ -12,6 +12,9 @@ class ClassSession {
   final TimeOfDay end;
   final String? iconKey; // null = Auto (guessed from the subject)
   final int? colorValue; // null = Auto (based on the course code)
+  final String notes;
+  final String? alertType; // 'quiz' | 'exam' | 'due'; null = none
+  final DateTime? alertDate; // date only
 
   const ClassSession({
     this.id = '',
@@ -24,6 +27,9 @@ class ClassSession {
     required this.end,
     this.iconKey,
     this.colorValue,
+    this.notes = '',
+    this.alertType,
+    this.alertDate,
   });
 
   /// The color to display for this class.
@@ -45,6 +51,9 @@ class ClassSession {
       end: _fromMinutes((json['endMinutes'] as num?)?.toInt() ?? 540),
       iconKey: json['iconKey'] as String?,
       colorValue: (json['color'] as num?)?.toInt(),
+      notes: json['notes'] as String? ?? '',
+      alertType: json['alertType'] as String?,
+      alertDate: DateTime.tryParse(json['alertDate'] as String? ?? ''),
     );
   }
 
@@ -58,11 +67,19 @@ class ClassSession {
         'endMinutes': endMinutes,
         'iconKey': iconKey,
         'color': colorValue,
+        'notes': notes,
+        'alertType': alertType,
+        'alertDate': alertDate == null ? null : _dateKey(alertDate!),
       };
 
   int get startMinutes => start.hour * 60 + start.minute;
   int get endMinutes => end.hour * 60 + end.minute;
 }
+
+String _dateKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
 
 TimeOfDay _fromMinutes(int m) => TimeOfDay(hour: (m ~/ 60) % 24, minute: m % 60);
 

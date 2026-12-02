@@ -98,7 +98,7 @@ IconData iconForSubject(String subject) {
   if (s.contains('physical') || s.contains('pe ')) {
     return Icons.fitness_center_rounded;
   }
-  if (s.contains('dance') || s.contains('music')) {
+  if (s.contains('danc') || s.contains('music')) {
     return Icons.music_note_rounded;
   }
   if (s.contains('ethics')) return Icons.balance_rounded;

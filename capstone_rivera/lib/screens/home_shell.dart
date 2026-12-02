@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../models/alert_info.dart';
 import '../services/schedule_store.dart';
 import 'add_edit_class_screen.dart';
+import 'class_detail_screen.dart';
 import 'today_screen.dart';
 import 'weekly_screen.dart';
 
@@ -16,6 +18,7 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   late DateTime _now;
   Timer? _ticker;
+  bool _alertShown = false;
 
   @override
   void initState() {
@@ -24,12 +27,63 @@ class _HomeShellState extends State<HomeShell> {
     _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
       setState(() => _now = DateTime.now());
     });
+    scheduleStore.addListener(_maybeShowAlert);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowAlert());
   }
 
   @override
   void dispose() {
+    scheduleStore.removeListener(_maybeShowAlert);
     _ticker?.cancel();
     super.dispose();
+  }
+
+  /// Once per launch: popup if a quiz / exam / deadline is today or tomorrow.
+  void _maybeShowAlert() {
+    if (_alertShown || !mounted) return;
+    final s = scheduleStore;
+    if (s.loading || s.sessions.isEmpty) return;
+    _alertShown = true;
+
+    final now = DateTime.now();
+    final soon = s.upcomingAlerts(now, withinDays: 1);
+    if (soon.isEmpty) return;
+
+    final first = soon.first;
+    final kind = first.alertKind!;
+    final days = daysUntil(first.alertDate!, now);
+    final more = soon.length > 1 ? ' (+${soon.length - 1} more)' : '';
+    final messenger = ScaffoldMessenger.of(context);
+
+    messenger.showMaterialBanner(
+      MaterialBanner(
+        backgroundColor: kind.color.withOpacity(0.15),
+        leading: Icon(kind.icon, color: kind.color),
+        content: Text(
+          '${kind.label} ${countdownLabel(days).toLowerCase()}: '
+          '${first.subject}$more',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              messenger.hideCurrentMaterialBanner();
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ClassDetailScreen(session: first),
+                ),
+              );
+            },
+            child: const Text('VIEW'),
+          ),
+          TextButton(
+            onPressed: messenger.hideCurrentMaterialBanner,
+            child: const Text('DISMISS'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _openAdd() {

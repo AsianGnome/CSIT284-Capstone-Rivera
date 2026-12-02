@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/alert_info.dart';
 import '../models/class_session.dart';
 import '../services/schedule_store.dart';
 import '../theme/app_theme.dart';
@@ -18,11 +19,14 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
   late final TextEditingController _subject;
   late final TextEditingController _room;
   late final TextEditingController _teacher;
+  late final TextEditingController _notes;
   late int _weekday;
   late TimeOfDay _start;
   late TimeOfDay _end;
   String? _iconKey; // null = Auto
   int? _colorValue; // null = Auto
+  String? _alertType; // null = none
+  DateTime? _alertDate;
   bool _saving = false;
   String? _timeError;
 
@@ -33,6 +37,8 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
       : colorForCourse(_code.text.trim());
 
   IconData get _icon => iconByKey(_iconKey) ?? iconForSubject(_subject.text);
+
+  AlertKind? get _alertKind => alertKindByKey(_alertType);
 
   int _min(TimeOfDay t) => t.hour * 60 + t.minute;
   TimeOfDay _tod(int m) => TimeOfDay(hour: (m ~/ 60) % 24, minute: m % 60);
@@ -45,11 +51,14 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     _subject = TextEditingController(text: e?.subject ?? '');
     _room = TextEditingController(text: e?.room ?? '');
     _teacher = TextEditingController(text: e?.teacher ?? '');
+    _notes = TextEditingController(text: e?.notes ?? '');
     _weekday = e?.weekday ?? DateTime.monday;
     _start = e?.start ?? const TimeOfDay(hour: 8, minute: 0);
     _end = e?.end ?? const TimeOfDay(hour: 9, minute: 0);
     _iconKey = e?.iconKey;
     _colorValue = e?.colorValue;
+    _alertType = e?.alertType;
+    _alertDate = e?.alertDate;
     for (final c in [_code, _subject, _room, _teacher]) {
       c.addListener(_refresh);
     }
@@ -63,8 +72,11 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     _subject.dispose();
     _room.dispose();
     _teacher.dispose();
+    _notes.dispose();
     super.dispose();
   }
+
+  // ---- time ----
 
   Future<void> _pickTime(bool isStart) async {
     final picked = await showTimePicker(
@@ -118,6 +130,63 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     return parts.join(' ');
   }
 
+  // ---- heads-up (quiz / exam / deadline) ----
+
+  /// The next date that falls on the class's weekday (today counts).
+  DateTime _nextClassDate() {
+    final n = DateTime.now();
+    var d = DateTime(n.year, n.month, n.day);
+    while (d.weekday != _weekday) {
+      d = d.add(const Duration(days: 1));
+    }
+    return d;
+  }
+
+  void _setAlertType(String? key) {
+    setState(() {
+      _alertType = key;
+      if (key == null) {
+        _alertDate = null;
+      } else {
+        _alertDate ??= _nextClassDate();
+      }
+    });
+  }
+
+  Future<void> _pickAlertDate() async {
+    final kind = _alertKind;
+    if (kind == null) return;
+    final n = DateTime.now();
+    final today = DateTime(n.year, n.month, n.day);
+    final initial = _alertDate ?? _nextClassDate();
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(today) ? today : initial,
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 730)),
+      helpText: 'WHEN IS THE ${kind.label.toUpperCase()}?',
+      builder: (ctx, child) {
+        final base = Theme.of(ctx);
+        return Theme(
+          data: base.copyWith(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: kind.color,
+              brightness: base.brightness,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null) return;
+    setState(() {
+      _alertDate = DateTime(picked.year, picked.month, picked.day);
+    });
+  }
+
+  // ---- save ----
+
   Future<void> _save() async {
     var valid = _formKey.currentState!.validate();
     if (_min(_end) <= _min(_start)) {
@@ -127,6 +196,7 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     if (!valid) return;
 
     setState(() => _saving = true);
+    final hasAlert = _alertType != null && _alertDate != null;
     final session = ClassSession(
       id: widget.existing?.id ?? '',
       code: _code.text.trim(),
@@ -138,6 +208,9 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
       end: _end,
       iconKey: _iconKey,
       colorValue: _colorValue,
+      notes: _notes.text.trim(),
+      alertType: hasAlert ? _alertType : null,
+      alertDate: hasAlert ? _alertDate : null,
     );
 
     try {
@@ -205,6 +278,10 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
       ),
     );
     final duration = _min(_end) - _min(_start);
+    final kind = _alertKind;
+    final alertDays = (kind != null && _alertDate != null)
+        ? daysUntil(_alertDate!, DateTime.now())
+        : null;
 
     return AnimatedTheme(
       data: themed,
@@ -235,6 +312,10 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
                     teacher: _teacher.text.trim(),
                     when:
                         '${dayNames[_weekday - 1]} • ${formatTime(_start)} – ${formatTime(_end)}',
+                    badgeIcon: kind?.icon,
+                    badge: (kind != null && alertDays != null)
+                        ? '${kind.label} • ${countdownLabel(alertDays)}'
+                        : null,
                   ),
                 ),
 
@@ -376,9 +457,86 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
                   ),
                 ),
 
-                // ---- Icon ----
+                // ---- Notes & heads-up ----
                 FadeSlideIn(
                   index: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Notes'),
+                      TextFormField(
+                        controller: _notes,
+                        minLines: 3,
+                        maxLines: 6,
+                        keyboardType: TextInputType.multiline,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText:
+                              'Topics to review, things to bring, reminders...',
+                          filled: true,
+                          alignLabelWithHint: true,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                      _label('Heads-up'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('None'),
+                            selected: _alertType == null,
+                            showCheckmark: false,
+                            selectedColor: color.withOpacity(0.2),
+                            side: BorderSide(
+                              color: _alertType == null
+                                  ? color
+                                  : base.colorScheme.outlineVariant,
+                            ),
+                            onSelected: (_) => _setAlertType(null),
+                          ),
+                          for (final k in alertKinds)
+                            ChoiceChip(
+                              avatar: Icon(k.icon,
+                                  size: 18,
+                                  color: _alertType == k.key ? k.color : null),
+                              label: Text(k.label),
+                              selected: _alertType == k.key,
+                              showCheckmark: false,
+                              selectedColor: k.color.withOpacity(0.2),
+                              side: BorderSide(
+                                color: _alertType == k.key
+                                    ? k.color
+                                    : base.colorScheme.outlineVariant,
+                              ),
+                              onSelected: (_) => _setAlertType(k.key),
+                            ),
+                        ],
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOut,
+                        child: (kind == null || _alertDate == null)
+                            ? const SizedBox(width: double.infinity)
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: _DateCard(
+                                  kind: kind,
+                                  date: _alertDate!,
+                                  days: alertDays ?? 0,
+                                  onTap: _pickAlertDate,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // ---- Icon ----
+                FadeSlideIn(
+                  index: 5,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -417,7 +575,7 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
 
                 // ---- Color ----
                 FadeSlideIn(
-                  index: 5,
+                  index: 6,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -455,7 +613,7 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
 
                 const SizedBox(height: 28),
                 FadeSlideIn(
-                  index: 6,
+                  index: 7,
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
@@ -496,6 +654,8 @@ class _PreviewCard extends StatelessWidget {
   final String room;
   final String teacher;
   final String when;
+  final IconData? badgeIcon;
+  final String? badge;
 
   const _PreviewCard({
     required this.color,
@@ -505,6 +665,8 @@ class _PreviewCard extends StatelessWidget {
     required this.room,
     required this.teacher,
     required this.when,
+    this.badgeIcon,
+    this.badge,
   });
 
   @override
@@ -580,10 +742,121 @@ class _PreviewCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (badge != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.22),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (badgeIcon != null)
+                          Icon(badgeIcon, size: 14, color: Colors.white),
+                        const SizedBox(width: 4),
+                        Text(
+                          badge!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DateCard extends StatelessWidget {
+  final AlertKind kind;
+  final DateTime date;
+  final int days;
+  final VoidCallback onTap;
+
+  const _DateCard({
+    required this.kind,
+    required this.date,
+    required this.days,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final text = formatDate(date);
+
+    return Material(
+      color: kind.color.withOpacity(0.1),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: kind.color.withOpacity(0.35)),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(kind.icon, color: kind.color, size: 28),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${kind.label} date',
+                      style: TextStyle(
+                        color: kind.color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.4),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: Text(
+                        text,
+                        key: ValueKey(text),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: kind.color,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      days < 0 ? 'Already passed' : countdownLabel(days),
+                      style: TextStyle(
+                          color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.edit_calendar_rounded, color: kind.color),
+            ],
+          ),
+        ),
       ),
     );
   }

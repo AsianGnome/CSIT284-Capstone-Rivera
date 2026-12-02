@@ -20,8 +20,9 @@ an **add/edit** form. Data is stored in Firebase Realtime Database.
 - **Delete** a class (with confirmation)
 - "Load sample schedule" button that uploads 12 dummy classes to Firebase
 - Reminder toggle in the app bar
-- Polished UI: color-coded courses, subject icons, gradient next-class banner
-  with progress bar, staggered list animations, and light/dark theme
+- Polished UI: color-coded courses, subject icons, gradient next-class banner with progress bar, staggered list animations, and light/dark theme
+- Custom icon and color for each class (20 icons, 10 colors, or Auto)
+- Add/Edit form with live preview, quick duration chips and animated time cards
 
 ## Tech
 - Flutter, Material 3

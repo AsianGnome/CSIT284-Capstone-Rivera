@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../data/seed_data.dart';
+import '../models/alert_info.dart';
 import '../models/class_session.dart';
 import 'firebase_config.dart';
 import 'notification_service.dart';
@@ -18,6 +19,18 @@ class ScheduleStore extends ChangeNotifier {
   List<ClassSession> sessionsFor(int weekday) {
     final list = sessions.where((s) => s.weekday == weekday).toList()
       ..sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
+    return list;
+  }
+
+  /// Quizzes / exams / deadlines from today up to [withinDays] days ahead,
+  /// soonest first.
+  List<ClassSession> upcomingAlerts(DateTime now, {int withinDays = 14}) {
+    final list = sessions.where((s) {
+      if (!s.hasAlert) return false;
+      final d = daysUntil(s.alertDate!, now);
+      return d >= 0 && d <= withinDays;
+    }).toList()
+      ..sort((a, b) => a.alertDate!.compareTo(b.alertDate!));
     return list;
   }
 
