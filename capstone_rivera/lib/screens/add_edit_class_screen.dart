@@ -5,6 +5,25 @@ import '../services/schedule_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/fade_slide_in.dart';
 
+/// Start / end time for one day.
+class _Slot {
+  TimeOfDay start;
+  TimeOfDay end;
+  _Slot(this.start, this.end);
+}
+
+String _durLabel(int m) {
+  final h = m ~/ 60;
+  final mm = m % 60;
+  final parts = <String>[];
+  if (h > 0) parts.add('$h hr${h == 1 ? '' : 's'}');
+  if (mm > 0) parts.add('$mm min');
+  return parts.join(' ');
+}
+
+int _min(TimeOfDay t) => t.hour * 60 + t.minute;
+TimeOfDay _tod(int m) => TimeOfDay(hour: (m ~/ 60) % 24, minute: m % 60);
+
 class AddEditClassScreen extends StatefulWidget {
   final ClassSession? existing; // null = add, not null = edit
   const AddEditClassScreen({super.key, this.existing});
@@ -20,9 +39,10 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
   late final TextEditingController _room;
   late final TextEditingController _teacher;
   late final TextEditingController _notes;
-  late int _weekday;
-  late TimeOfDay _start;
-  late TimeOfDay _end;
+
+  /// Selected days (1 = Monday ... 6 = Saturday) with their own times.
+  final Map<int, _Slot> _slots = {};
+
   String? _iconKey; // null = Auto
   int? _colorValue; // null = Auto
   String? _alertType; // null = none
@@ -32,6 +52,8 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
 
   bool get _editing => widget.existing != null;
 
+  List<int> get _days => _slots.keys.toList()..sort();
+
   Color get _color => _colorValue != null
       ? Color(_colorValue!)
       : colorForCourse(_code.text.trim());
@@ -40,8 +62,7 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
 
   AlertKind? get _alertKind => alertKindByKey(_alertType);
 
-  int _min(TimeOfDay t) => t.hour * 60 + t.minute;
-  TimeOfDay _tod(int m) => TimeOfDay(hour: (m ~/ 60) % 24, minute: m % 60);
+  bool _bad(_Slot s) => _min(s.end) <= _min(s.start);
 
   @override
   void initState() {
@@ -52,9 +73,14 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     _room = TextEditingController(text: e?.room ?? '');
     _teacher = TextEditingController(text: e?.teacher ?? '');
     _notes = TextEditingController(text: e?.notes ?? '');
-    _weekday = e?.weekday ?? DateTime.monday;
-    _start = e?.start ?? const TimeOfDay(hour: 8, minute: 0);
-    _end = e?.end ?? const TimeOfDay(hour: 9, minute: 0);
+    if (e != null) {
+      _slots[e.weekday] = _Slot(e.start, e.end);
+    } else {
+      _slots[DateTime.monday] = _Slot(
+        const TimeOfDay(hour: 8, minute: 0),
+        const TimeOfDay(hour: 9, minute: 0),
+      );
+    }
     _iconKey = e?.iconKey;
     _colorValue = e?.colorValue;
     _alertType = e?.alertType;
@@ -76,13 +102,66 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
     super.dispose();
   }
 
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text(msg),
+    ));
+  }
+
+  // ---- days ----
+
+  /// Add mode: tap to add / remove a day.
+  void _toggleDay(int d) {
+    if (_slots.containsKey(d)) {
+      if (_slots.length == 1) {
+        _snack('Pick at least one day');
+        return;
+      }
+      setState(() {
+        _slots.remove(d);
+        _timeError = null;
+      });
+    } else {
+      // New days start with the same times as the first selected day.
+      final ref = _slots[_days.first]!;
+      setState(() {
+        _slots[d] = _Slot(ref.start, ref.end);
+        _timeError = null;
+      });
+    }
+  }
+
+  /// Edit mode: the class lives on exactly one day.
+  void _selectSingleDay(int d) {
+    final slot = _slots.values.first;
+    setState(() {
+      _slots.clear();
+      _slots[d] = slot;
+    });
+  }
+
+  void _copyToAll(int day) {
+    final src = _slots[day]!;
+    setState(() {
+      for (final s in _slots.values) {
+        s.start = src.start;
+        s.end = src.end;
+      }
+      _timeError = null;
+    });
+    _snack("Copied ${dayNames[day - 1]}'s times to all days");
+  }
+
   // ---- time ----
 
-  Future<void> _pickTime(bool isStart) async {
+  Future<void> _pickTime(int day, bool isStart) async {
+    final slot = _slots[day]!;
     final picked = await showTimePicker(
       context: context,
-      initialTime: isStart ? _start : _end,
-      helpText: isStart ? 'WHEN DOES IT START?' : 'WHEN DOES IT END?',
+      initialTime: isStart ? slot.start : slot.end,
+      helpText:
+          '${dayNames[day - 1].toUpperCase()}: ${isStart ? 'STARTS' : 'ENDS'}',
       builder: (ctx, child) {
         final base = Theme.of(ctx);
         return Theme(
@@ -96,47 +175,60 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
         );
       },
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       if (isStart) {
         // Keep the same duration when the start time moves.
-        final duration = _min(_end) - _min(_start);
-        _start = picked;
+        final duration = _min(slot.end) - _min(slot.start);
+        slot.start = picked;
         if (duration > 0) {
           final newEnd = _min(picked) + duration;
-          _end = _tod(newEnd > 1439 ? 1439 : newEnd);
+          slot.end = _tod(newEnd > 1439 ? 1439 : newEnd);
         }
       } else {
-        _end = picked;
+        slot.end = picked;
       }
       _timeError = null;
     });
   }
 
-  void _setDuration(int minutes) {
-    final newEnd = _min(_start) + minutes;
+  void _setDuration(int day, int minutes) {
+    final slot = _slots[day]!;
+    final newEnd = _min(slot.start) + minutes;
     setState(() {
-      _end = _tod(newEnd > 1439 ? 1439 : newEnd);
+      slot.end = _tod(newEnd > 1439 ? 1439 : newEnd);
       _timeError = null;
     });
   }
 
-  String _durLabel(int m) {
-    final h = m ~/ 60;
-    final mm = m % 60;
-    final parts = <String>[];
-    if (h > 0) parts.add('$h hr${h == 1 ? '' : 's'}');
-    if (mm > 0) parts.add('$mm min');
-    return parts.join(' ');
+  /// Text for the preview card: days with identical times are grouped.
+  String _whenText() {
+    final days = _days;
+    if (days.length == 1) {
+      final s = _slots[days.first]!;
+      return '${dayNames[days.first - 1]} • '
+          '${formatTime(s.start)} – ${formatTime(s.end)}';
+    }
+    final groups = <String, List<int>>{};
+    for (final d in days) {
+      final s = _slots[d]!;
+      final key = '${formatTime(s.start)} – ${formatTime(s.end)}';
+      groups.putIfAbsent(key, () => []).add(d);
+    }
+    return groups.entries.map((e) {
+      final names = e.value.map((d) => dayNames[d - 1].substring(0, 3));
+      return '${names.join(', ')} • ${e.key}';
+    }).join('\n');
   }
 
   // ---- heads-up (quiz / exam / deadline) ----
 
-  /// The next date that falls on the class's weekday (today counts).
+  /// The next date that falls on the first selected weekday (today counts).
   DateTime _nextClassDate() {
     final n = DateTime.now();
     var d = DateTime(n.year, n.month, n.day);
-    while (d.weekday != _weekday) {
+    final target = _days.first;
+    while (d.weekday != target) {
       d = d.add(const Duration(days: 1));
     }
     return d;
@@ -189,42 +281,67 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
 
   Future<void> _save() async {
     var valid = _formKey.currentState!.validate();
-    if (_min(_end) <= _min(_start)) {
-      setState(() => _timeError = 'End time must be after start time');
+    final badDays = _days.where((d) => _bad(_slots[d]!)).toList();
+    if (badDays.isNotEmpty) {
+      final names = badDays.map((d) => dayNames[d - 1].substring(0, 3));
+      setState(() => _timeError =
+          'End time must be after start time (${names.join(', ')})');
       valid = false;
     }
     if (!valid) return;
 
     setState(() => _saving = true);
-    final hasAlert = _alertType != null && _alertDate != null;
-    final session = ClassSession(
-      id: widget.existing?.id ?? '',
-      code: _code.text.trim(),
-      subject: _subject.text.trim(),
-      room: _room.text.trim(),
-      teacher: _teacher.text.trim(),
-      weekday: _weekday,
-      start: _start,
-      end: _end,
-      iconKey: _iconKey,
-      colorValue: _colorValue,
-      notes: _notes.text.trim(),
-      alertType: hasAlert ? _alertType : null,
-      alertDate: hasAlert ? _alertDate : null,
-    );
 
+    final days = _days;
+    final hasAlert = _alertType != null && _alertDate != null;
+    // The quiz / exam is saved on one day only, so it is listed once.
+    final int? alertDay = hasAlert
+        ? (_slots.containsKey(_alertDate!.weekday)
+            ? _alertDate!.weekday
+            : days.first)
+        : null;
+
+    final sessions = [
+      for (final d in days)
+        ClassSession(
+          id: _editing ? widget.existing!.id : '',
+          code: _code.text.trim(),
+          subject: _subject.text.trim(),
+          room: _room.text.trim(),
+          teacher: _teacher.text.trim(),
+          weekday: d,
+          start: _slots[d]!.start,
+          end: _slots[d]!.end,
+          iconKey: _iconKey,
+          colorValue: _colorValue,
+          notes: _notes.text.trim(),
+          alertType: d == alertDay ? _alertType : null,
+          alertDate: d == alertDay ? _alertDate : null,
+        ),
+    ];
+
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
       if (_editing) {
-        await scheduleStore.update(session);
+        await scheduleStore.update(sessions.first);
       } else {
-        await scheduleStore.add(session);
+        await scheduleStore.addMany(sessions);
       }
       if (!mounted) return;
-      Navigator.pop(context, true);
+      navigator.pop(true);
+      if (!_editing && sessions.length > 1) {
+        messenger.showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Added ${sessions.first.subject} to ${sessions.length} days',
+          ),
+        ));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      messenger.showSnackBar(SnackBar(
         behavior: SnackBarBehavior.floating,
         content: Text('Save failed: $e'),
       ));
@@ -277,11 +394,17 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
         brightness: base.brightness,
       ),
     );
-    final duration = _min(_end) - _min(_start);
+    final days = _days;
     final kind = _alertKind;
     final alertDays = (kind != null && _alertDate != null)
         ? daysUntil(_alertDate!, DateTime.now())
         : null;
+
+    final String dayHint = _editing
+        ? 'Editing this day only. To add the class to more days, use Add class.'
+        : days.length > 1
+            ? '${days.length} days selected. Each day has its own times below.'
+            : 'Tap more days to add the same class to them.';
 
     return AnimatedTheme(
       data: themed,
@@ -310,8 +433,7 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
                     code: _code.text.trim(),
                     room: _room.text.trim(),
                     teacher: _teacher.text.trim(),
-                    when:
-                        '${dayNames[_weekday - 1]} • ${formatTime(_start)} – ${formatTime(_end)}',
+                    when: _whenText(),
                     badgeIcon: kind?.icon,
                     badge: (kind != null && alertDays != null)
                         ? '${kind.label} • ${countdownLabel(alertDays)}'
@@ -336,116 +458,85 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
                   ),
                 ),
 
-                // ---- Day ----
+                // ---- Days ----
                 FadeSlideIn(
                   index: 2,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _label('Day'),
+                      _label(_editing ? 'Day' : 'Days'),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
                           for (var d = 1; d <= 6; d++)
-                            ChoiceChip(
+                            FilterChip(
                               label: Text(dayNames[d - 1].substring(0, 3)),
-                              selected: _weekday == d,
+                              selected: _slots.containsKey(d),
                               selectedColor: color.withOpacity(0.2),
                               checkmarkColor: color,
                               side: BorderSide(
-                                color: _weekday == d
+                                color: _slots.containsKey(d)
                                     ? color
                                     : base.colorScheme.outlineVariant,
                               ),
-                              onSelected: (_) => setState(() => _weekday = d),
+                              onSelected: (_) => _editing
+                                  ? _selectSingleDay(d)
+                                  : _toggleDay(d),
                             ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: Text(
+                          dayHint,
+                          key: ValueKey(dayHint),
+                          style: TextStyle(
+                              color: base.colorScheme.onSurfaceVariant),
+                        ),
                       ),
                     ],
                   ),
                 ),
 
-                // ---- Time ----
+                // ---- Times (one card per day) ----
                 FadeSlideIn(
                   index: 3,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _label('Time'),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TimeCard(
-                              label: 'Starts',
-                              icon: Icons.play_arrow_rounded,
-                              time: _start,
-                              color: color,
-                              onTap: () => _pickTime(true),
-                            ),
-                          ),
-                          Padding(
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 8),
-                            child: Icon(Icons.arrow_forward_rounded,
-                                color: color),
-                          ),
-                          Expanded(
-                            child: _TimeCard(
-                              label: 'Ends',
-                              icon: Icons.flag_rounded,
-                              time: _end,
-                              color: color,
-                              onTap: () => _pickTime(false),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      AnimatedSwitcher(
+                      _label(_editing ? 'Time' : 'Times'),
+                      AnimatedSize(
                         duration: const Duration(milliseconds: 250),
-                        child: Text(
-                          duration > 0
-                              ? 'Duration: ${_durLabel(duration)}'
-                              : 'End time must be after the start time',
-                          key: ValueKey(duration),
-                          style: TextStyle(
-                            color: duration > 0
-                                ? base.colorScheme.onSurfaceVariant
-                                : base.colorScheme.error,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final m in const [60, 90, 120, 180])
-                            ChoiceChip(
-                              avatar: Icon(Icons.timer_outlined,
-                                  size: 16,
-                                  color: duration == m ? color : null),
-                              label: Text(_durLabel(m)),
-                              selected: duration == m,
-                              selectedColor: color.withOpacity(0.2),
-                              showCheckmark: false,
-                              side: BorderSide(
-                                color: duration == m
-                                    ? color
-                                    : base.colorScheme.outlineVariant,
+                        curve: Curves.easeOut,
+                        alignment: Alignment.topCenter,
+                        child: Column(
+                          children: [
+                            for (final d in days)
+                              FadeSlideIn(
+                                key: ValueKey('slot$d'),
+                                child: _DaySlotCard(
+                                  dayName: dayNames[d - 1],
+                                  slot: _slots[d]!,
+                                  color: color,
+                                  onPickStart: () => _pickTime(d, true),
+                                  onPickEnd: () => _pickTime(d, false),
+                                  onDuration: (m) => _setDuration(d, m),
+                                  onCopyToAll: days.length > 1
+                                      ? () => _copyToAll(d)
+                                      : null,
+                                ),
                               ),
-                              onSelected: (_) => _setDuration(m),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                       AnimatedSize(
                         duration: const Duration(milliseconds: 200),
                         child: _timeError == null
                             ? const SizedBox(width: double.infinity)
                             : Padding(
-                                padding: const EdgeInsets.only(top: 8),
+                                padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                   _timeError!,
                                   style: TextStyle(
@@ -631,7 +722,13 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
                               child:
                                   CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.save_rounded),
-                      label: Text(_editing ? 'Save changes' : 'Add class'),
+                      label: Text(
+                        _editing
+                            ? 'Save changes'
+                            : days.length > 1
+                                ? 'Add to ${days.length} days'
+                                : 'Add class',
+                      ),
                     ),
                   ),
                 ),
@@ -645,6 +742,139 @@ class _AddEditClassScreenState extends State<AddEditClassScreen> {
 }
 
 // ---------------------------------------------------------------------------
+
+/// Start / end times (plus duration chips) for one day.
+class _DaySlotCard extends StatelessWidget {
+  final String dayName;
+  final _Slot slot;
+  final Color color;
+  final VoidCallback onPickStart;
+  final VoidCallback onPickEnd;
+  final ValueChanged<int> onDuration;
+  final VoidCallback? onCopyToAll;
+
+  const _DaySlotCard({
+    required this.dayName,
+    required this.slot,
+    required this.color,
+    required this.onPickStart,
+    required this.onPickEnd,
+    required this.onDuration,
+    this.onCopyToAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final duration = _min(slot.end) - _min(slot.start);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.04),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withOpacity(0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  dayName,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (onCopyToAll != null)
+                TextButton.icon(
+                  onPressed: onCopyToAll,
+                  icon: const Icon(Icons.copy_all_rounded, size: 18),
+                  label: const Text('Copy to all days'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _TimeCard(
+                  label: 'Starts',
+                  icon: Icons.play_arrow_rounded,
+                  time: slot.start,
+                  color: color,
+                  onTap: onPickStart,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(Icons.arrow_forward_rounded, color: color),
+              ),
+              Expanded(
+                child: _TimeCard(
+                  label: 'Ends',
+                  icon: Icons.flag_rounded,
+                  time: slot.end,
+                  color: color,
+                  onTap: onPickEnd,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: Text(
+              duration > 0
+                  ? 'Duration: ${_durLabel(duration)}'
+                  : 'End time must be after the start time',
+              key: ValueKey(duration),
+              style: TextStyle(
+                color: duration > 0
+                    ? theme.colorScheme.onSurfaceVariant
+                    : theme.colorScheme.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final m in const [60, 90, 120, 180])
+                ChoiceChip(
+                  avatar: Icon(Icons.timer_outlined,
+                      size: 16, color: duration == m ? color : null),
+                  label: Text(_durLabel(m)),
+                  selected: duration == m,
+                  selectedColor: color.withOpacity(0.2),
+                  showCheckmark: false,
+                  side: BorderSide(
+                    color: duration == m
+                        ? color
+                        : theme.colorScheme.outlineVariant,
+                  ),
+                  onSelected: (_) => onDuration(m),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _PreviewCard extends StatelessWidget {
   final Color color;
@@ -693,6 +923,7 @@ class _PreviewCard extends StatelessWidget {
         ],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 300),
@@ -726,17 +957,26 @@ class _PreviewCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.schedule_rounded,
-                        size: 14, color: Colors.white),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(Icons.schedule_rounded,
+                          size: 14, color: Colors.white),
+                    ),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(
-                        when,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 250),
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          when,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
                         ),
                       ),
                     ),

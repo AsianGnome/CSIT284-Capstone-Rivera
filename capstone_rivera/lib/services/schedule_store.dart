@@ -60,6 +60,12 @@ class ScheduleStore extends ChangeNotifier {
     await load();
   }
 
+  /// Adds several entries at once (one per day) and reloads once.
+  Future<void> addMany(List<ClassSession> list) async {
+    await Future.wait(list.map(_repo.create));
+    await load();
+  }
+
   Future<void> update(ClassSession s) async {
     await _repo.update(s);
     await load();

@@ -23,6 +23,12 @@ an **add/edit** form. Data is stored in Firebase Realtime Database.
 - Polished UI: color-coded courses, subject icons, gradient next-class banner with progress bar, staggered list animations, and light/dark theme
 - Custom icon and color for each class (20 icons, 10 colors, or Auto)
 - Add/Edit form with live preview, quick duration chips and animated time cards
+- Per-class notes, plus quiz / exam / deadline heads-ups with dates, shown as a
+  banner on the Today screen, badges on class cards, and a launch popup when
+  something is due today or tomorrow
+- Add one class to several days at once, with its own start and end time for
+  each day (copy times to all days with one tap)
+  ![alt text](image-1.png)
 
 ## Tech
 - Flutter, Material 3
